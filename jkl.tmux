@@ -82,8 +82,8 @@ agent_view_popup_width="$(get_tmux_popup_dimension "@jkl_agent_view_popup_width"
 agent_view_popup_height="$(get_tmux_popup_dimension "@jkl_agent_view_popup_height" "40%")"
 
 bind_prefix_key "@jkl_key_agent_view" "f" "@jkl_key_tui" display-popup -E -w "$agent_view_popup_width" -h "$agent_view_popup_height" "jkl tui"
-bind_prefix_key "@jkl_key_context" "W" command-prompt -p "Context for #S:" "run-shell \"jkl upsert '#S' --session-id '#{session_id}' --context '%%'\""
+bind_prefix_key "@jkl_key_context" "W" command-prompt -p "Context for #S:" "set-option -g @jkl_context_input \"%%%\" ; run-shell \"jkl upsert #{q:session_name} --session-id #{q:session_id} --context=#{q:@jkl_context_input}\" ; set-option -gu @jkl_context_input"
 bind_prefix_key "@jkl_key_edit" "e" display-popup -E -w 40% -h 40% "nvim ~/.config/jkl/session_context.json"
-bind_prefix_key "@jkl_key_pane_state" "S" run-shell 'tmux display-popup -E -w 30% -h 20% "jkl tui --pane-state --session-name \"#{session_name}\" --pane-id \"#{pane_id}\""'
+bind_prefix_key "@jkl_key_pane_state" "S" run-shell 'tmux display-popup -E -w 30% -h 20% "jkl tui --pane-state --session-name #{q:session_name} --pane-id #{q:pane_id}"'
 
-tmux set-hook -g session-renamed "run-shell \"jkl rename '#{hook_session}' '#{hook_session_name}'\""
+tmux set-hook -g session-renamed "run-shell \"jkl rename #{q:hook_session} #{q:hook_session_name}\""
