@@ -1,4 +1,3 @@
-use blake3;
 use log::{debug, info};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -98,16 +97,12 @@ pub fn session_key(session_name: &str) -> String {
 }
 
 pub fn effective_session_status<I>(
-    override_status: Option<AgentStatus>,
+    fallback_status: Option<AgentStatus>,
     pane_statuses: I,
 ) -> Option<AgentStatus>
 where
     I: IntoIterator<Item = Option<AgentStatus>>,
 {
-    if override_status.is_some() {
-        return override_status;
-    }
-
     let mut blocked = false;
     let mut working = false;
     let mut idle = false;
@@ -138,7 +133,7 @@ where
         return Some(AgentStatus::Unknown);
     }
 
-    None
+    fallback_status
 }
 
 /// Try to load the context file, create it if it doesn't exist
@@ -363,7 +358,6 @@ pub fn sync_with_tmux(
         context.session_id = Some(live_session.id.clone());
 
         let before_panes = context.panes.len();
-        let before_windows = context.windows.len();
         if let Some(live_ids) = live_pane_ids.get(&live_session.name) {
             context
                 .panes
@@ -400,7 +394,6 @@ pub fn sync_with_tmux(
             context.windows.clear();
         }
         summary.removed_panes += before_panes.saturating_sub(context.panes.len());
-        let _ = before_windows;
 
         let key = session_key(&live_session.name);
         let target = synced.entry(key).or_default();
@@ -615,6 +608,27 @@ mod tests {
     fn effective_session_status_uses_unknown_when_only_unknown_is_reported() {
         let status = effective_session_status(None, vec![Some(AgentStatus::Unknown), None]);
         assert_eq!(status, Some(AgentStatus::Unknown));
+    }
+
+    #[test]
+    fn effective_session_status_prefers_pane_statuses_over_stale_session_status() {
+        let status = effective_session_status(
+            Some(AgentStatus::Idle),
+            vec![Some(AgentStatus::Idle), Some(AgentStatus::Blocked)],
+        );
+        assert_eq!(status, Some(AgentStatus::Blocked));
+
+        let status = effective_session_status(
+            Some(AgentStatus::Idle),
+            vec![Some(AgentStatus::Working), None],
+        );
+        assert_eq!(status, Some(AgentStatus::Working));
+    }
+
+    #[test]
+    fn effective_session_status_falls_back_to_session_status_when_panes_have_no_status() {
+        let status = effective_session_status(Some(AgentStatus::Working), vec![None, None]);
+        assert_eq!(status, Some(AgentStatus::Working));
     }
 
     #[test]

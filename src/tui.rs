@@ -1716,7 +1716,7 @@ esac
             .iter()
             .find(|row| row.name == "alpha")
             .expect("alpha row");
-        assert_eq!(alpha.status, Some(AgentStatus::Working));
+        assert_eq!(alpha.status, Some(AgentStatus::Blocked));
         assert_eq!(alpha.context, "ctx");
         assert_eq!(alpha.windows.len(), 1);
         assert_eq!(alpha.windows[0].name, "editor");
