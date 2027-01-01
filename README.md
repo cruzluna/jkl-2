@@ -2,6 +2,9 @@
 
 <p align="center"><strong>Inspect your agent statuses in tmux sessions.</strong></p>
 
+> [!NOTE]
+> **Unmaintained:** This project is no longer maintained because T3 Code mogs.
+
 <p align="center">
   <img src="docs/assets/preview.png" alt="jkl TUI preview" width="960" />
 </p>
