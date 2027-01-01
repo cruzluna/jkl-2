@@ -3,7 +3,7 @@ name: Release Binaries
 on:
   push:
     tags:
-      - "*"
+      - "v*"
 
 permissions:
   actions: read
@@ -13,8 +13,22 @@ env:
   BIN_NAME: jkl
 
 jobs:
+  validate-tag:
+    name: Validate Release Tag
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Enforce v-prefixed semver tag
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(rc|dev)\.[0-9]+(\.[0-9a-f]+)?)?$ ]]; then
+            echo "Invalid release tag: $tag" >&2
+            echo "Expected vX.Y.Z, vX.Y.Z-rc.N, or vX.Y.Z-dev.N(.sha)" >&2
+            exit 1
+          fi
+
   build:
     name: Build ${{ matrix.target }}
+    needs: validate-tag
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -74,9 +88,9 @@ jobs:
       - name: Build binary
         run: |
           if [ "${{ matrix.use_zigbuild }}" = "true" ]; then
-            cargo zigbuild --release --target "${{ matrix.target }}"
+            cargo zigbuild --locked --release --target "${{ matrix.target }}"
           else
-            cargo build --release --target "${{ matrix.target }}"
+            cargo build --locked --release --target "${{ matrix.target }}"
           fi
 
       - name: Package tarball
