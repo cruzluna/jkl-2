@@ -7,6 +7,7 @@ const statusSuggestions: Fig.Suggestion[] = [
 
 const initToolHooksSuggestions: Fig.Suggestion[] = [
   { name: "claude", description: "Initialize Claude Code hooks" },
+  { name: "codex", description: "Initialize Codex hooks" },
   { name: "cursor", description: "Initialize Cursor hooks" },
   { name: "kiro", description: "Initialize Kiro CLI hooks" },
 ];
@@ -238,7 +239,7 @@ const completionSpec: Fig.Spec = {
       subcommands: [
         {
           name: "hooks",
-          description: "Initialize Claude, Cursor, or Kiro hooks",
+          description: "Initialize Claude, Codex, Cursor, or Kiro hooks",
           options: [
             {
               name: "--tool",
@@ -267,7 +268,7 @@ const completionSpec: Fig.Spec = {
             {
               name: "--agent-config",
               description:
-                "Explicit hook config file path(s) to update (Kiro or Cursor)",
+                "Explicit hook config file path(s) to update (Kiro, Cursor, or Codex)",
               args: {
                 name: "path",
                 isVariadic: true,
