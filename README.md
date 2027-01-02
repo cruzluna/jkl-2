@@ -2,6 +2,9 @@
 
 <p align="center"><strong>Inspect your agent statuses in tmux sessions.</strong></p>
 
+> [!NOTE]
+> **Unmaintained:** This project is no longer maintained because T3 Code mogs.
+
 <p align="center">
   <img src="docs/assets/preview.png" alt="jkl TUI preview" width="960" />
 </p>
@@ -89,21 +92,18 @@ See [Usage](#usage) for TUI shortcuts while the popup is open.
 
 ```
 jkl update
-jkl init fig-autocomplete
 ```
 
 To include pre-releases:
 
 ```
 jkl update --pre-release
-jkl init fig-autocomplete
 ```
 
 To include dev preview builds from the `dev` branch:
 
 ```
 jkl update --pre-release --dev
-jkl init fig-autocomplete
 ```
 
 Master pre-releases are selected from tags that include `-rc.` (for example, `v0.2.0-rc.1`).
@@ -114,12 +114,6 @@ If you installed via Cargo:
 
 ```
 cargo install --git https://github.com/cruzluna/jkl-2 --force
-```
-
-Then refresh Fig autocomplete:
-
-```
-jkl init fig-autocomplete
 ```
 
 `jkl update` also prints the same Claude Code/Codex/Kiro hook prompts and the `~/.tmux.conf` prompt after the update finishes. Use `jkl init prompts` to print them again on demand.
@@ -523,18 +517,6 @@ Docs:
 ### Copy/paste prompts
 
 All `jkl init prompts` options and examples are under [Getting started](#getting-started).
-
-### Fig autocomplete
-
-A standalone Fig spec for `jkl` lives at:
-
-- `completions/fig/jkl.ts`
-
-Refresh autocomplete with:
-
-```
-jkl init fig-autocomplete
-```
 
 ## Session context
 

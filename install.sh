@@ -185,10 +185,6 @@ printf "\n"
 print_message muted "Tip: run \`jkl init prompts\` anytime to print this block again."
 printf "\n"
 
-print_message accent "▸ Shell completion"
-print_message muted "  jkl init fig-autocomplete"
-printf "\n"
-
 print_message accent "▸ Claude Code hooks"
 print_message muted "  Paste into Claude Code so the current pane is \"working\" while you prompt, \"blocked\" for permission/user prompts, and \"idle\" when Claude stops."
 print_message muted "  UserPromptSubmit:"

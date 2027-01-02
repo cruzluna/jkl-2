@@ -142,7 +142,6 @@ struct InitArgs {
 enum InitCommands {
     Hooks(InitHooksArgs),
     Prompts(InitPromptsArgs),
-    FigAutocomplete,
 }
 
 #[derive(Args)]
@@ -323,10 +322,6 @@ fn handle_init(args: InitArgs) -> Result<()> {
             )
         }
         Some(InitCommands::Prompts(cmd)) => crate::init::run_prompts(cmd.provider, cmd.option),
-        Some(InitCommands::FigAutocomplete) => {
-            eprintln!("Warning: 'jkl init' is experimental and may change without notice.");
-            crate::init::run_fig_autocomplete()
-        }
         None => {
             eprintln!("Warning: 'jkl init' is experimental and may change without notice.");
             crate::init::run_interactive()
@@ -590,7 +585,7 @@ mod tests {
         handle_rename(args).expect("handle rename");
 
         let contexts = load_contexts().expect("load contexts");
-        assert!(contexts.get(&session_key("Old")).is_none());
+        assert!(!contexts.contains_key(&session_key("Old")));
         let entry = contexts
             .get(&session_key("New Name"))
             .expect("renamed entry");
@@ -656,8 +651,8 @@ esac
         handle_sync().expect("sync");
 
         let contexts = load_contexts().expect("load contexts");
-        assert!(contexts.get(&session_key("old-name")).is_none());
-        assert!(contexts.get(&session_key("gone")).is_none());
+        assert!(!contexts.contains_key(&session_key("old-name")));
+        assert!(!contexts.contains_key(&session_key("gone")));
         let renamed = contexts
             .get(&session_key("new-name"))
             .expect("renamed session");

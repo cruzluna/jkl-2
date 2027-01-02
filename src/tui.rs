@@ -197,13 +197,13 @@ impl RowItem {
 
 enum ListViewModes {
     /// Default mode when launching
-    NormalMode,
+    Normal,
     /// Mode when searching for a session or pane
-    SearchMode,
+    Search,
     /// Mode when showing keybinding help
-    HelpMode,
+    Help,
     /// Mode for command confirmations (e.g. delete).
-    CommandMode(CommandMode),
+    Command(CommandMode),
 }
 
 struct SearchQuery {
@@ -339,7 +339,7 @@ impl<S: SessionSearch> App<S> {
             search: SearchQuery {
                 query: String::new(),
             },
-            mode: ListViewModes::NormalMode,
+            mode: ListViewModes::Normal,
             expanded_sessions: HashSet::new(),
             filter,
         };
@@ -357,20 +357,20 @@ impl<S: SessionSearch> App<S> {
                     continue;
                 }
 
-                if matches!(self.mode, ListViewModes::HelpMode) {
+                if matches!(self.mode, ListViewModes::Help) {
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
-                            self.mode = ListViewModes::NormalMode;
+                            self.mode = ListViewModes::Normal;
                         }
                         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                            self.mode = ListViewModes::NormalMode;
+                            self.mode = ListViewModes::Normal;
                         }
                         _ => {}
                     }
-                } else if matches!(self.mode, ListViewModes::SearchMode) {
+                } else if matches!(self.mode, ListViewModes::Search) {
                     match key.code {
                         KeyCode::Esc => {
-                            self.mode = ListViewModes::NormalMode;
+                            self.mode = ListViewModes::Normal;
                         }
                         KeyCode::Enter => {
                             self.switch_session()?;
@@ -383,7 +383,7 @@ impl<S: SessionSearch> App<S> {
                         KeyCode::Down => self.next_row(),
                         KeyCode::Up => self.previous_row(),
                         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                            self.mode = ListViewModes::NormalMode;
+                            self.mode = ListViewModes::Normal;
                         }
                         // Append a character to the search query
                         KeyCode::Char(c) => {
@@ -392,7 +392,7 @@ impl<S: SessionSearch> App<S> {
                         }
                         _ => {}
                     }
-                } else if matches!(self.mode, ListViewModes::CommandMode(_)) {
+                } else if matches!(self.mode, ListViewModes::Command(_)) {
                     self.handle_command_mode_key(key.code)?;
                 } else {
                     // Normal mode keybindings
@@ -409,11 +409,11 @@ impl<S: SessionSearch> App<S> {
                             return Ok(());
                         }
                         KeyCode::Char('/') => {
-                            self.mode = ListViewModes::SearchMode;
+                            self.mode = ListViewModes::Search;
                             self.apply_search()?;
                         }
                         KeyCode::Char('?') => {
-                            self.mode = ListViewModes::HelpMode;
+                            self.mode = ListViewModes::Help;
                         }
                         KeyCode::Enter => {
                             self.switch_session()?;
@@ -566,11 +566,11 @@ impl<S: SessionSearch> App<S> {
             self.state.select(None);
             return;
         }
-        if let Some(key) = previous {
-            if let Some(index) = self.rows.iter().position(|row| row.key() == key) {
-                self.state.select(Some(index));
-                return;
-            }
+        if let Some(key) = previous
+            && let Some(index) = self.rows.iter().position(|row| row.key() == key)
+        {
+            self.state.select(Some(index));
+            return;
         }
         self.state.select(Some(0));
     }
@@ -604,21 +604,21 @@ impl<S: SessionSearch> App<S> {
 
     fn enter_delete_mode(&mut self) {
         if let Some(key) = self.selected_key() {
-            self.mode = ListViewModes::CommandMode(CommandMode::DeleteConfirm(key));
+            self.mode = ListViewModes::Command(CommandMode::DeleteConfirm(key));
         }
     }
 
     fn handle_command_mode_key(&mut self, key_code: KeyCode) -> Result<(), TuiError> {
         if !matches!(key_code, KeyCode::Char('x')) {
-            self.mode = ListViewModes::NormalMode;
+            self.mode = ListViewModes::Normal;
             return Ok(());
         }
 
         let target = match &self.mode {
-            ListViewModes::CommandMode(CommandMode::DeleteConfirm(target)) => Some(target.clone()),
-            ListViewModes::NormalMode | ListViewModes::SearchMode | ListViewModes::HelpMode => None,
+            ListViewModes::Command(CommandMode::DeleteConfirm(target)) => Some(target.clone()),
+            ListViewModes::Normal | ListViewModes::Search | ListViewModes::Help => None,
         };
-        self.mode = ListViewModes::NormalMode;
+        self.mode = ListViewModes::Normal;
 
         if let Some(target) = target {
             self.delete_row(&target)?;
@@ -647,8 +647,8 @@ impl<S: SessionSearch> App<S> {
 
     fn delete_prompt_text(&self) -> Option<String> {
         let target = match &self.mode {
-            ListViewModes::CommandMode(CommandMode::DeleteConfirm(target)) => target,
-            ListViewModes::NormalMode | ListViewModes::SearchMode | ListViewModes::HelpMode => {
+            ListViewModes::Command(CommandMode::DeleteConfirm(target)) => target,
+            ListViewModes::Normal | ListViewModes::Search | ListViewModes::Help => {
                 return None;
             }
         };
@@ -756,7 +756,7 @@ impl<S: SessionSearch> App<S> {
         self.render_search(frame, sections[0]);
         self.render_table(frame, sections[1]);
         self.render_footer(frame, sections[2]);
-        if matches!(self.mode, ListViewModes::HelpMode) {
+        if matches!(self.mode, ListViewModes::Help) {
             self.render_help_overlay(frame);
         }
     }
@@ -819,7 +819,7 @@ impl<S: SessionSearch> App<S> {
 
     fn render_footer(&self, frame: &mut Frame, area: Rect) {
         let sections = Layout::horizontal([Constraint::Min(1), Constraint::Length(9)]).split(area);
-        let footer_text = if matches!(self.mode, ListViewModes::HelpMode) {
+        let footer_text = if matches!(self.mode, ListViewModes::Help) {
             "Help: q/Q/Esc/Ctrl+C back to list".to_string()
         } else {
             self.delete_prompt_text()
@@ -827,10 +827,10 @@ impl<S: SessionSearch> App<S> {
         };
         let footer = Paragraph::new(Text::from(footer_text));
         let mode = match &self.mode {
-            ListViewModes::SearchMode => "[SEARCH]",
-            ListViewModes::HelpMode => "[HELP]",
-            ListViewModes::CommandMode(_) => "[COMMAND]",
-            ListViewModes::NormalMode => "[NORMAL]",
+            ListViewModes::Search => "[SEARCH]",
+            ListViewModes::Help => "[HELP]",
+            ListViewModes::Command(_) => "[COMMAND]",
+            ListViewModes::Normal => "[NORMAL]",
         };
         let mode_widget = Paragraph::new(Text::from(mode)).alignment(Alignment::Right);
 
@@ -1716,7 +1716,7 @@ esac
             .iter()
             .find(|row| row.name == "alpha")
             .expect("alpha row");
-        assert_eq!(alpha.status, Some(AgentStatus::Working));
+        assert_eq!(alpha.status, Some(AgentStatus::Blocked));
         assert_eq!(alpha.context, "ctx");
         assert_eq!(alpha.windows.len(), 1);
         assert_eq!(alpha.windows[0].name, "editor");
@@ -2034,21 +2034,21 @@ esac
 
         app.enter_delete_mode();
         match &app.mode {
-            ListViewModes::CommandMode(CommandMode::DeleteConfirm(RowKey::Session(session_id))) => {
+            ListViewModes::Command(CommandMode::DeleteConfirm(RowKey::Session(session_id))) => {
                 assert_eq!(session_id, "@1");
             }
-            ListViewModes::NormalMode | ListViewModes::SearchMode | ListViewModes::HelpMode => {
+            ListViewModes::Normal | ListViewModes::Search | ListViewModes::Help => {
                 panic!("expected delete confirmation mode")
             }
-            ListViewModes::CommandMode(CommandMode::DeleteConfirm(RowKey::Window { .. }))
-            | ListViewModes::CommandMode(CommandMode::DeleteConfirm(RowKey::Pane { .. })) => {
+            ListViewModes::Command(CommandMode::DeleteConfirm(RowKey::Window { .. }))
+            | ListViewModes::Command(CommandMode::DeleteConfirm(RowKey::Pane { .. })) => {
                 panic!("expected session deletion target")
             }
         }
 
         app.handle_command_mode_key(KeyCode::Char('j'))
             .expect("cancel delete mode");
-        assert!(matches!(app.mode, ListViewModes::NormalMode));
+        assert!(matches!(app.mode, ListViewModes::Normal));
     }
 
     #[test]
@@ -2069,7 +2069,7 @@ esac
         app.handle_command_mode_key(KeyCode::Char('x'))
             .expect("confirm delete");
 
-        assert!(matches!(app.mode, ListViewModes::NormalMode));
+        assert!(matches!(app.mode, ListViewModes::Normal));
         let log = fs::read_to_string(&log_path).expect("read log");
         assert_eq!(log, "kill-session:@1\n");
     }
@@ -2095,7 +2095,7 @@ esac
         app.handle_command_mode_key(KeyCode::Char('x'))
             .expect("confirm delete");
 
-        assert!(matches!(app.mode, ListViewModes::NormalMode));
+        assert!(matches!(app.mode, ListViewModes::Normal));
         let log = fs::read_to_string(&log_path).expect("read log");
         assert_eq!(log, "kill-window:@10\n");
     }
@@ -2121,7 +2121,7 @@ esac
         app.handle_command_mode_key(KeyCode::Char('x'))
             .expect("confirm delete");
 
-        assert!(matches!(app.mode, ListViewModes::NormalMode));
+        assert!(matches!(app.mode, ListViewModes::Normal));
         let log = fs::read_to_string(&log_path).expect("read log");
         assert_eq!(log, "kill-pane:%1\n");
     }

@@ -1,30 +1,20 @@
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
-use inquire::{Select, Text};
+use inquire::autocompletion::Replacement;
+use inquire::{Autocomplete, CustomUserError, Select, Text};
 use serde_json::{Map, Value, json};
 use std::fmt;
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-const CLAUDE_WORKING_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
-const CLAUDE_BLOCKED_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
-const CLAUDE_IDLE_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status idle";
-const KIRO_WORKING_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
-const KIRO_BLOCKED_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
-const KIRO_IDLE_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status idle";
-const CURSOR_WORKING_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
-const CURSOR_BLOCKED_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
-const CURSOR_IDLE_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status idle";
-const CODEX_WORKING_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
-const CODEX_BLOCKED_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
-const CODEX_IDLE_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status idle";
+const WORKING_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
+const BLOCKED_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
+const IDLE_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status idle";
 
 const KIRO_NAME: &str = "jkl";
 const KIRO_DESCRIPTION: &str = "Sync jkl status with Kiro activity";
 
-const FIG_SPEC: &str = include_str!("../completions/fig/jkl.ts");
 const TMUX_CONF_LINES: [&str; 3] = [
     "set -g @plugin 'cruzluna/jkl-2'",
     "set -g @jkl_force_bind_keys 'on'",
@@ -117,35 +107,9 @@ impl fmt::Display for InitPromptOption {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum InitTarget {
-    Hooks,
-    FigAutocomplete,
-}
-
-impl fmt::Display for InitTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Hooks => write!(f, "hooks"),
-            Self::FigAutocomplete => write!(f, "fig-autocomplete"),
-        }
-    }
-}
-
 pub fn run_interactive() -> Result<()> {
     ensure_interactive_terminal()?;
-
-    let target = Select::new(
-        "What do you want to initialize?",
-        vec![InitTarget::Hooks, InitTarget::FigAutocomplete],
-    )
-    .prompt()
-    .context("prompt for init target")?;
-
-    match target {
-        InitTarget::Hooks => run_hooks(None, None, None, None, false),
-        InitTarget::FigAutocomplete => run_fig_autocomplete(),
-    }
+    run_hooks(None, None, None, None, false)
 }
 
 pub fn run_hooks(
@@ -160,9 +124,9 @@ pub fn run_hooks(
         non_interactive,
         &[
             InitTool::Claude,
+            InitTool::Codex,
             InitTool::Cursor,
             InitTool::Kiro,
-            InitTool::Codex,
         ],
         "Select the tool to initialize hooks for:",
         "--tool is required when using --non-interactive",
@@ -213,43 +177,20 @@ pub fn run_hooks(
     Ok(())
 }
 
-pub fn run_fig_autocomplete() -> Result<()> {
-    let fig_repo_dir = ensure_fig_repo_dir()?;
-
-    if !command_in_path("npm") {
-        bail!("npm is required but was not found in PATH");
-    }
-
-    let spec_dest = fig_repo_dir.join("src").join("jkl.ts");
-    write_file_if_changed(&spec_dest, FIG_SPEC.as_bytes())?;
-    println!("Synced spec to: {}", spec_dest.display());
-
-    run_command(
-        Command::new("npm")
-            .arg("run")
-            .arg("build")
-            .current_dir(&fig_repo_dir),
-        "build Fig autocomplete",
-    )?;
-
-    println!("Fig autocomplete build complete.");
-    Ok(())
-}
-
 pub fn run_prompts(provider: Option<InitTool>, option: Option<InitPromptOption>) -> Result<()> {
     println!("{}", render_prompts(provider, option)?);
     Ok(())
 }
 
 fn render_prompts(provider: Option<InitTool>, option: Option<InitPromptOption>) -> Result<String> {
-    if let (Some(provider), Some(option)) = (provider, option) {
-        if !provider_supports_prompt_option(provider, option) {
-            return Ok(format!(
-                "{} does not support {} prompts.",
-                prompt_provider_name(provider),
-                option
-            ));
-        }
+    if let (Some(provider), Some(option)) = (provider, option)
+        && !provider_supports_prompt_option(provider, option)
+    {
+        return Ok(format!(
+            "{} does not support {} prompts.",
+            prompt_provider_name(provider),
+            option
+        ));
     }
 
     if option == Some(InitPromptOption::AgentsMd) {
@@ -401,7 +342,7 @@ fn hook_config_snippet(tool: InitTool) -> Result<String> {
         }
     }
 
-    Ok(serde_json::to_string_pretty(&root).context("serialize hook config")?)
+    serde_json::to_string_pretty(&root).context("serialize hook config")
 }
 
 fn resolve_tool(
@@ -440,7 +381,7 @@ fn resolve_scope(scope: Option<InitScope>, non_interactive: bool) -> Result<Init
     ensure_interactive_terminal()?;
     Select::new(
         "Select where to initialize:",
-        vec![InitScope::Local, InitScope::Global],
+        vec![InitScope::Global, InitScope::Local],
     )
     .prompt()
     .context("prompt for scope selection")
@@ -449,6 +390,11 @@ fn resolve_scope(scope: Option<InitScope>, non_interactive: bool) -> Result<Init
 fn apply_hooks_to_file(path: &Path, tool: InitTool) -> Result<()> {
     let existed_before = path.exists();
     let mut root = load_json_object_or_empty(path)?;
+    let before = if existed_before {
+        serde_json::to_string_pretty(&root).context("serialize previous JSON config")?
+    } else {
+        String::new()
+    };
     let changed = match tool {
         InitTool::Claude => ensure_claude_hooks(&mut root)?,
         InitTool::Cursor => ensure_cursor_hooks(&mut root)?,
@@ -457,8 +403,13 @@ fn apply_hooks_to_file(path: &Path, tool: InitTool) -> Result<()> {
     };
 
     if changed || !existed_before {
+        let after = serde_json::to_string_pretty(&root).context("serialize updated JSON config")?;
         write_json_pretty(path, &root)?;
         println!("Initialized hooks at {}", path.display());
+        let diff = format_line_diff(&before, &after);
+        if !diff.is_empty() {
+            println!("{diff}");
+        }
     } else {
         println!("Hooks already configured at {}", path.display());
     }
@@ -585,21 +536,29 @@ fn select_kiro_configs_with_enter(detected: Vec<PathChoice>) -> Result<Vec<PathB
     let mut selected = Vec::new();
 
     loop {
-        let mut options: Vec<String> = remaining
-            .iter()
-            .map(|choice| choice.label.clone())
-            .collect();
-        options.push("Finish selection".to_string());
+        let finish_label = if selected.is_empty() {
+            "Finish selection (no files selected)".to_string()
+        } else {
+            format!("Finish selection (apply to {} selected)", selected.len())
+        };
+        let mut options = Vec::with_capacity(remaining.len() + 1);
+        if !selected.is_empty() {
+            options.push(finish_label.clone());
+        }
+        options.extend(remaining.iter().map(|choice| choice.label.clone()));
+        if selected.is_empty() {
+            options.push(finish_label.clone());
+        }
 
         let prompt = format!(
-            "Select Kiro agent config file (selected: {}, Enter to choose):",
+            "Select Kiro agent config file (selected: {}, choose 'Finish selection' when done):",
             selected.len()
         );
         let picked = Select::new(prompt.as_str(), options)
             .prompt()
             .context("prompt for Kiro config file selection")?;
 
-        if picked == "Finish selection" {
+        if picked == finish_label {
             break;
         }
 
@@ -635,7 +594,8 @@ fn resolve_kiro_agents_dir(
         "Agent config directory [{}]:",
         default_dir.display()
     ))
-    .with_help_message("specify override")
+    .with_autocomplete(DirectoryCompleter)
+    .with_help_message("Enter for default, or type an override path (Tab to autocomplete)")
     .prompt()
     .context("prompt for Kiro agents directory")?;
 
@@ -646,16 +606,196 @@ fn resolve_kiro_agents_dir(
     absolutize_path(PathBuf::from(trimmed))
 }
 
+#[derive(Clone, Default)]
+struct DirectoryCompleter;
+
+impl DirectoryCompleter {
+    fn suggestions_for(&self, input: &str, cwd: &Path, home: Option<&Path>) -> Vec<String> {
+        let (display_prefix, search_dir, needle) = split_path_for_completion(input, cwd, home);
+
+        let Ok(entries) = fs::read_dir(&search_dir) else {
+            return Vec::new();
+        };
+
+        let mut matches = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if !needle.starts_with('.') && name.starts_with('.') {
+                continue;
+            }
+            if name.starts_with(&needle) {
+                matches.push(format!("{display_prefix}{name}/"));
+            }
+        }
+        matches.sort();
+        matches
+    }
+}
+
+impl Autocomplete for DirectoryCompleter {
+    fn get_suggestions(&mut self, input: &str) -> Result<Vec<String>, CustomUserError> {
+        let Ok(cwd) = std::env::current_dir() else {
+            return Ok(Vec::new());
+        };
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        Ok(self.suggestions_for(input, &cwd, home.as_deref()))
+    }
+
+    fn get_completion(
+        &mut self,
+        input: &str,
+        highlighted_suggestion: Option<String>,
+    ) -> Result<Replacement, CustomUserError> {
+        if let Some(suggestion) = highlighted_suggestion {
+            return Ok(Some(suggestion));
+        }
+
+        let suggestions = self.get_suggestions(input)?;
+        if suggestions.is_empty() {
+            return Ok(None);
+        }
+        if suggestions.len() == 1 {
+            return Ok(Some(suggestions[0].clone()));
+        }
+
+        let prefix = longest_common_prefix(&suggestions);
+        if prefix.len() > input.len() {
+            Ok(Some(prefix))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+fn split_path_for_completion(
+    input: &str,
+    cwd: &Path,
+    home: Option<&Path>,
+) -> (String, PathBuf, String) {
+    if input.is_empty() {
+        return (String::new(), cwd.to_path_buf(), String::new());
+    }
+
+    let (display_prefix, needle) = match input.rfind('/') {
+        Some(idx) => (&input[..=idx], &input[idx + 1..]),
+        None => ("", input),
+    };
+
+    let search_dir = if display_prefix.is_empty() {
+        cwd.to_path_buf()
+    } else {
+        expand_tilde(Path::new(display_prefix), home)
+            .map(|expanded| {
+                if expanded.is_absolute() {
+                    expanded
+                } else {
+                    cwd.join(expanded)
+                }
+            })
+            .unwrap_or_else(|| cwd.join(display_prefix))
+    };
+
+    (display_prefix.to_string(), search_dir, needle.to_string())
+}
+
+fn longest_common_prefix(items: &[String]) -> String {
+    let Some(first) = items.first() else {
+        return String::new();
+    };
+    let mut prefix = first.clone();
+    for item in &items[1..] {
+        let shared = prefix
+            .chars()
+            .zip(item.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a)
+            .collect::<String>();
+        prefix = shared;
+        if prefix.is_empty() {
+            break;
+        }
+    }
+    prefix
+}
+
+fn format_line_diff(before: &str, after: &str) -> String {
+    if before == after {
+        return String::new();
+    }
+
+    let before_lines: Vec<&str> = if before.is_empty() {
+        Vec::new()
+    } else {
+        before.lines().collect()
+    };
+    let after_lines: Vec<&str> = if after.is_empty() {
+        Vec::new()
+    } else {
+        after.lines().collect()
+    };
+
+    let mut prefix = 0;
+    while prefix < before_lines.len()
+        && prefix < after_lines.len()
+        && before_lines[prefix] == after_lines[prefix]
+    {
+        prefix += 1;
+    }
+
+    let mut suffix = 0;
+    while suffix < before_lines.len().saturating_sub(prefix)
+        && suffix < after_lines.len().saturating_sub(prefix)
+        && before_lines[before_lines.len() - 1 - suffix]
+            == after_lines[after_lines.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+
+    let mut out = Vec::new();
+    for line in &before_lines[prefix..before_lines.len() - suffix] {
+        out.push(format!("- {line}"));
+    }
+    for line in &after_lines[prefix..after_lines.len() - suffix] {
+        out.push(format!("+ {line}"));
+    }
+    out.join("\n")
+}
+
+fn expand_tilde(path: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let home = home?;
+    let raw = path.to_str()?;
+    if raw == "~" {
+        return Some(home.to_path_buf());
+    }
+    if let Some(rest) = raw.strip_prefix("~/") {
+        return Some(home.join(rest));
+    }
+    None
+}
+
 fn absolutize_path(path: PathBuf) -> Result<PathBuf> {
     let cwd = std::env::current_dir().context("resolve current working directory")?;
-    Ok(absolutize_from(path, &cwd))
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    Ok(absolutize_from_with_home(path, &cwd, home.as_deref()))
 }
 
 fn absolutize_from(path: PathBuf, cwd: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    absolutize_from_with_home(path, cwd, home.as_deref())
+}
+
+fn absolutize_from_with_home(path: PathBuf, cwd: &Path, home: Option<&Path>) -> PathBuf {
+    let expanded = expand_tilde(&path, home).unwrap_or(path);
+    if expanded.is_absolute() {
+        expanded
     } else {
-        cwd.join(path)
+        cwd.join(expanded)
     }
 }
 
@@ -715,21 +855,16 @@ fn write_json_pretty(path: &Path, value: &Value) -> Result<()> {
 
 fn ensure_claude_hooks(root: &mut Value) -> Result<bool> {
     let mut changed = false;
-    changed |= ensure_claude_hook(root, "UserPromptSubmit", None, CLAUDE_WORKING_COMMAND)?;
-    changed |= ensure_claude_hook(root, "PermissionRequest", None, CLAUDE_BLOCKED_COMMAND)?;
+    changed |= ensure_claude_hook(root, "UserPromptSubmit", None, WORKING_HOOK_COMMAND)?;
+    changed |= ensure_claude_hook(root, "PermissionRequest", None, BLOCKED_HOOK_COMMAND)?;
     changed |= ensure_claude_hook(
         root,
         "Notification",
         Some("permission_prompt|elicitation_dialog"),
-        CLAUDE_BLOCKED_COMMAND,
+        BLOCKED_HOOK_COMMAND,
     )?;
-    changed |= ensure_claude_hook(
-        root,
-        "Notification",
-        Some("idle_prompt"),
-        CLAUDE_IDLE_COMMAND,
-    )?;
-    changed |= ensure_claude_hook(root, "Stop", None, CLAUDE_IDLE_COMMAND)?;
+    changed |= ensure_claude_hook(root, "Notification", Some("idle_prompt"), IDLE_HOOK_COMMAND)?;
+    changed |= ensure_claude_hook(root, "Stop", None, IDLE_HOOK_COMMAND)?;
     Ok(changed)
 }
 
@@ -798,12 +933,12 @@ fn ensure_codex_hooks(root: &mut Value) -> Result<bool> {
         root,
         "SessionStart",
         Some("startup|resume|clear"),
-        CODEX_IDLE_COMMAND,
+        IDLE_HOOK_COMMAND,
     )?;
-    changed |= ensure_codex_hook(root, "UserPromptSubmit", None, CODEX_WORKING_COMMAND)?;
-    changed |= ensure_codex_hook(root, "PermissionRequest", None, CODEX_BLOCKED_COMMAND)?;
-    changed |= ensure_codex_hook(root, "PostToolUse", None, CODEX_WORKING_COMMAND)?;
-    changed |= ensure_codex_hook(root, "Stop", None, CODEX_IDLE_COMMAND)?;
+    changed |= ensure_codex_hook(root, "UserPromptSubmit", None, WORKING_HOOK_COMMAND)?;
+    changed |= ensure_codex_hook(root, "PermissionRequest", None, BLOCKED_HOOK_COMMAND)?;
+    changed |= ensure_codex_hook(root, "PostToolUse", None, WORKING_HOOK_COMMAND)?;
+    changed |= ensure_codex_hook(root, "Stop", None, IDLE_HOOK_COMMAND)?;
     Ok(changed)
 }
 
@@ -860,10 +995,10 @@ fn ensure_kiro_hooks(root: &mut Value) -> Result<bool> {
     }
 
     let hooks = object_field(root_obj, "hooks")?;
-    changed |= ensure_kiro_hook_event(hooks, "userPromptSubmit", KIRO_WORKING_COMMAND)?;
-    changed |= ensure_kiro_hook_event(hooks, "preToolUse", KIRO_BLOCKED_COMMAND)?;
-    changed |= ensure_kiro_hook_event(hooks, "postToolUse", KIRO_WORKING_COMMAND)?;
-    changed |= ensure_kiro_hook_event(hooks, "stop", KIRO_IDLE_COMMAND)?;
+    changed |= ensure_kiro_hook_event(hooks, "userPromptSubmit", WORKING_HOOK_COMMAND)?;
+    changed |= ensure_kiro_hook_event(hooks, "preToolUse", BLOCKED_HOOK_COMMAND)?;
+    changed |= ensure_kiro_hook_event(hooks, "postToolUse", WORKING_HOOK_COMMAND)?;
+    changed |= ensure_kiro_hook_event(hooks, "stop", IDLE_HOOK_COMMAND)?;
 
     Ok(changed)
 }
@@ -898,12 +1033,12 @@ fn ensure_cursor_hooks(root: &mut Value) -> Result<bool> {
     }
 
     let hooks = object_field(root_obj, "hooks")?;
-    changed |= ensure_cursor_hook_event(hooks, "beforeSubmitPrompt", CURSOR_WORKING_COMMAND)?;
-    changed |= ensure_cursor_hook_event(hooks, "beforeShellExecution", CURSOR_BLOCKED_COMMAND)?;
-    changed |= ensure_cursor_hook_event(hooks, "afterShellExecution", CURSOR_WORKING_COMMAND)?;
-    changed |= ensure_cursor_hook_event(hooks, "beforeMCPExecution", CURSOR_BLOCKED_COMMAND)?;
-    changed |= ensure_cursor_hook_event(hooks, "afterMCPExecution", CURSOR_WORKING_COMMAND)?;
-    changed |= ensure_cursor_hook_event(hooks, "stop", CURSOR_IDLE_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "beforeSubmitPrompt", WORKING_HOOK_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "beforeShellExecution", BLOCKED_HOOK_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "afterShellExecution", WORKING_HOOK_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "beforeMCPExecution", BLOCKED_HOOK_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "afterMCPExecution", WORKING_HOOK_COMMAND)?;
+    changed |= ensure_cursor_hook_event(hooks, "stop", IDLE_HOOK_COMMAND)?;
     Ok(changed)
 }
 
@@ -944,94 +1079,6 @@ fn array_field<'a>(object: &'a mut Map<String, Value>, key: &str) -> Result<&'a 
     value
         .as_array_mut()
         .with_context(|| format!("'{}' must be a JSON array", key))
-}
-
-fn write_file_if_changed(path: &Path, content: &[u8]) -> Result<bool> {
-    if let Ok(existing) = fs::read(path) {
-        if existing == content {
-            return Ok(false);
-        }
-    }
-
-    let parent = path
-        .parent()
-        .context("resolve destination file parent directory")?;
-    fs::create_dir_all(parent)
-        .with_context(|| format!("create destination directory {}", parent.display()))?;
-    fs::write(path, content).with_context(|| format!("write file {}", path.display()))?;
-    Ok(true)
-}
-
-fn ensure_fig_repo_dir() -> Result<PathBuf> {
-    let home = home_dir()?;
-    let default_dir = home.join(".fig").join("autocomplete");
-    let fallback_dir = home.join(".fig").join(".fig").join("autocomplete");
-
-    let env_override = std::env::var_os("FIG_AUTOCOMPLETE_DIR");
-    let mut repo_dir = env_override
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_dir.clone());
-
-    if repo_dir.is_dir() {
-        return Ok(repo_dir);
-    }
-
-    if !command_in_path("npx") {
-        bail!(
-            "Fig autocomplete repo not found at {} and npx is required to initialize it",
-            repo_dir.display()
-        );
-    }
-
-    let mut init_dir = repo_dir
-        .parent()
-        .context("resolve Fig autocomplete repository parent directory")?;
-    if env_override.is_none() && repo_dir == default_dir {
-        init_dir = &home;
-    }
-    fs::create_dir_all(init_dir)
-        .with_context(|| format!("create Fig parent directory {}", init_dir.display()))?;
-
-    run_command(
-        Command::new("npx")
-            .arg("@withfig/autocomplete-tools@latest")
-            .arg("init")
-            .current_dir(init_dir),
-        "initialize Fig autocomplete repository",
-    )?;
-
-    if repo_dir.is_dir() {
-        return Ok(repo_dir);
-    }
-
-    if env_override.is_none() && fallback_dir.is_dir() {
-        repo_dir = fallback_dir;
-        return Ok(repo_dir);
-    }
-
-    bail!(
-        "failed to initialize Fig autocomplete repository at {}",
-        repo_dir.display()
-    )
-}
-
-fn command_in_path(command: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| dir.join(command).is_file())
-}
-
-fn run_command(command: &mut Command, action: &str) -> Result<()> {
-    let status = command
-        .status()
-        .with_context(|| format!("{}: start command", action))?;
-    if status.success() {
-        return Ok(());
-    }
-
-    bail!("{}: command exited with {}", action, status)
 }
 
 fn ensure_interactive_terminal() -> Result<()> {
@@ -1183,7 +1230,7 @@ mod tests {
         assert_eq!(pre_tool.len(), 1);
         assert_eq!(
             pre_tool[0].get("command").and_then(Value::as_str),
-            Some(KIRO_BLOCKED_COMMAND)
+            Some(BLOCKED_HOOK_COMMAND)
         );
     }
 
@@ -1219,7 +1266,7 @@ mod tests {
         assert_eq!(before_shell.len(), 1);
         assert_eq!(
             before_shell[0].get("command").and_then(Value::as_str),
-            Some(CURSOR_BLOCKED_COMMAND)
+            Some(BLOCKED_HOOK_COMMAND)
         );
     }
 
@@ -1253,7 +1300,7 @@ mod tests {
                 .and_then(|hooks| hooks.first())
                 .and_then(|hook| hook.get("command"))
                 .and_then(Value::as_str),
-            Some(CODEX_IDLE_COMMAND)
+            Some(IDLE_HOOK_COMMAND)
         );
         let submit = hooks
             .get("UserPromptSubmit")
@@ -1272,7 +1319,7 @@ mod tests {
                 .and_then(|hooks| hooks.first())
                 .and_then(|hook| hook.get("command"))
                 .and_then(Value::as_str),
-            Some(CODEX_BLOCKED_COMMAND)
+            Some(BLOCKED_HOOK_COMMAND)
         );
         let post_tool = hooks
             .get("PostToolUse")
@@ -1284,18 +1331,6 @@ mod tests {
             .and_then(Value::as_array)
             .expect("stop array");
         assert_eq!(stop.len(), 1);
-    }
-
-    #[test]
-    fn write_file_if_changed_skips_unchanged() {
-        let env = EnvGuard::new("init-write-file-if-changed");
-        let path = env.temp_dir().join("file.txt");
-
-        let first = write_file_if_changed(&path, b"hello").expect("first write");
-        let second = write_file_if_changed(&path, b"hello").expect("second write");
-
-        assert!(first);
-        assert!(!second);
     }
 
     #[test]
@@ -1399,6 +1434,53 @@ mod tests {
         assert!(rendered.contains("--status idle"));
         assert!(rendered.contains(".claude/settings.local.json"));
         assert!(rendered.contains("~/.claude/settings.json"));
+    }
+
+    #[test]
+    fn absolutize_from_expands_tilde_paths() {
+        let cwd = PathBuf::from("/tmp/root");
+        let home = PathBuf::from("/home/tester");
+        assert_eq!(
+            absolutize_from_with_home(PathBuf::from("~"), &cwd, Some(&home)),
+            PathBuf::from("/home/tester")
+        );
+        assert_eq!(
+            absolutize_from_with_home(PathBuf::from("~/.kiro/agents"), &cwd, Some(&home)),
+            PathBuf::from("/home/tester/.kiro/agents")
+        );
+    }
+
+    #[test]
+    fn directory_completer_suggests_matching_directories() {
+        let env = EnvGuard::new("init-dir-completer");
+        let root = env.temp_dir().join("work");
+        let home = env.temp_dir().join("home");
+        fs::create_dir_all(root.join("alpha")).expect("create alpha");
+        fs::create_dir_all(root.join("alpine")).expect("create alpine");
+        fs::create_dir_all(root.join("beta")).expect("create beta");
+        fs::create_dir_all(home.join(".kiro").join("agents")).expect("create home kiro");
+        fs::write(root.join("almanac.json"), "{}").expect("create file");
+
+        let completer = DirectoryCompleter;
+        assert_eq!(
+            completer.suggestions_for("al", &root, Some(&home)),
+            vec!["alpha/".to_string(), "alpine/".to_string()]
+        );
+        assert_eq!(
+            completer.suggestions_for("~/.kiro/", &root, Some(&home)),
+            vec!["~/.kiro/agents/".to_string()]
+        );
+    }
+
+    #[test]
+    fn format_line_diff_renders_added_and_changed_lines() {
+        let before = "{\n  \"name\": \"dev\"\n}";
+        let after = "{\n  \"name\": \"dev\",\n  \"hooks\": {}\n}";
+        let diff = format_line_diff(before, after);
+        assert!(diff.contains("-   \"name\": \"dev\""));
+        assert!(diff.contains("+   \"name\": \"dev\","));
+        assert!(diff.contains("+   \"hooks\": {}"));
+        assert!(format_line_diff(after, after).is_empty());
     }
 
     #[test]
