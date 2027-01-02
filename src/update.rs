@@ -511,6 +511,27 @@ VERSION_ID=2023
     }
 
     #[test]
+    fn normalize_version_supports_v_dot_and_v_prefixes() {
+        assert_eq!(normalize_version("v.0.1.5"), "0.1.5");
+        assert_eq!(normalize_version("v0.1.5"), "0.1.5");
+        assert_eq!(normalize_version(".0.1.5"), "0.1.5");
+    }
+
+    #[test]
+    fn select_latest_stable_release_skips_prereleases() {
+        let releases = vec![release(".0.2.0-rc.1"), release(".0.1.9"), release("0.1.8")];
+        let stable = select_latest_stable_release(&releases).expect("stable release");
+        assert_eq!(stable.version, ".0.1.9");
+    }
+
+    #[test]
+    fn select_channel_tag_preserves_v_dot_prefix() {
+        let releases = vec![release(".0.2.0-rc.1")];
+        let tag = select_channel_tag(&releases, UpdateChannel::PreRelease);
+        assert_eq!(tag.as_deref(), Some("v.0.2.0-rc.1"));
+    }
+
+    #[test]
     fn select_channel_tag_with_identifier_filter_picks_matching_release() {
         let releases = vec![
             release_with_assets("0.2.0-rc.1", &["jkl-x86_64-unknown-linux-gnu.tar.gz"]),
