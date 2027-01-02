@@ -142,7 +142,6 @@ struct InitArgs {
 enum InitCommands {
     Hooks(InitHooksArgs),
     Prompts(InitPromptsArgs),
-    FigAutocomplete,
 }
 
 #[derive(Args)]
@@ -323,10 +322,6 @@ fn handle_init(args: InitArgs) -> Result<()> {
             )
         }
         Some(InitCommands::Prompts(cmd)) => crate::init::run_prompts(cmd.provider, cmd.option),
-        Some(InitCommands::FigAutocomplete) => {
-            eprintln!("Warning: 'jkl init' is experimental and may change without notice.");
-            crate::init::run_fig_autocomplete()
-        }
         None => {
             eprintln!("Warning: 'jkl init' is experimental and may change without notice.");
             crate::init::run_interactive()

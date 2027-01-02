@@ -7,7 +7,6 @@ use std::fmt;
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const WORKING_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status working";
 const BLOCKED_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux display-message -p '#S')\" --session-id \"$(tmux display-message -p '#{session_id}')\" --pane-id \"$(tmux display-message -p '#{pane_id}')\" --status blocked";
@@ -16,7 +15,6 @@ const IDLE_HOOK_COMMAND: &str = "[ -n \"$TMUX\" ] || exit 0; jkl upsert \"$(tmux
 const KIRO_NAME: &str = "jkl";
 const KIRO_DESCRIPTION: &str = "Sync jkl status with Kiro activity";
 
-const FIG_SPEC: &str = include_str!("../completions/fig/jkl.ts");
 const TMUX_CONF_LINES: [&str; 3] = [
     "set -g @plugin 'cruzluna/jkl-2'",
     "set -g @jkl_force_bind_keys 'on'",
@@ -109,35 +107,9 @@ impl fmt::Display for InitPromptOption {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum InitTarget {
-    Hooks,
-    FigAutocomplete,
-}
-
-impl fmt::Display for InitTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Hooks => write!(f, "hooks"),
-            Self::FigAutocomplete => write!(f, "fig-autocomplete"),
-        }
-    }
-}
-
 pub fn run_interactive() -> Result<()> {
     ensure_interactive_terminal()?;
-
-    let target = Select::new(
-        "What do you want to initialize?",
-        vec![InitTarget::Hooks, InitTarget::FigAutocomplete],
-    )
-    .prompt()
-    .context("prompt for init target")?;
-
-    match target {
-        InitTarget::Hooks => run_hooks(None, None, None, None, false),
-        InitTarget::FigAutocomplete => run_fig_autocomplete(),
-    }
+    run_hooks(None, None, None, None, false)
 }
 
 pub fn run_hooks(
@@ -202,29 +174,6 @@ pub fn run_hooks(
         }
     }
 
-    Ok(())
-}
-
-pub fn run_fig_autocomplete() -> Result<()> {
-    let fig_repo_dir = ensure_fig_repo_dir()?;
-
-    if !command_in_path("npm") {
-        bail!("npm is required but was not found in PATH");
-    }
-
-    let spec_dest = fig_repo_dir.join("src").join("jkl.ts");
-    write_file_if_changed(&spec_dest, FIG_SPEC.as_bytes())?;
-    println!("Synced spec to: {}", spec_dest.display());
-
-    run_command(
-        Command::new("npm")
-            .arg("run")
-            .arg("build")
-            .current_dir(&fig_repo_dir),
-        "build Fig autocomplete",
-    )?;
-
-    println!("Fig autocomplete build complete.");
     Ok(())
 }
 
@@ -1132,94 +1081,6 @@ fn array_field<'a>(object: &'a mut Map<String, Value>, key: &str) -> Result<&'a 
         .with_context(|| format!("'{}' must be a JSON array", key))
 }
 
-fn write_file_if_changed(path: &Path, content: &[u8]) -> Result<bool> {
-    if let Ok(existing) = fs::read(path)
-        && existing == content
-    {
-        return Ok(false);
-    }
-
-    let parent = path
-        .parent()
-        .context("resolve destination file parent directory")?;
-    fs::create_dir_all(parent)
-        .with_context(|| format!("create destination directory {}", parent.display()))?;
-    fs::write(path, content).with_context(|| format!("write file {}", path.display()))?;
-    Ok(true)
-}
-
-fn ensure_fig_repo_dir() -> Result<PathBuf> {
-    let home = home_dir()?;
-    let default_dir = home.join(".fig").join("autocomplete");
-    let fallback_dir = home.join(".fig").join(".fig").join("autocomplete");
-
-    let env_override = std::env::var_os("FIG_AUTOCOMPLETE_DIR");
-    let mut repo_dir = env_override
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_dir.clone());
-
-    if repo_dir.is_dir() {
-        return Ok(repo_dir);
-    }
-
-    if !command_in_path("npx") {
-        bail!(
-            "Fig autocomplete repo not found at {} and npx is required to initialize it",
-            repo_dir.display()
-        );
-    }
-
-    let mut init_dir = repo_dir
-        .parent()
-        .context("resolve Fig autocomplete repository parent directory")?;
-    if env_override.is_none() && repo_dir == default_dir {
-        init_dir = &home;
-    }
-    fs::create_dir_all(init_dir)
-        .with_context(|| format!("create Fig parent directory {}", init_dir.display()))?;
-
-    run_command(
-        Command::new("npx")
-            .arg("@withfig/autocomplete-tools@latest")
-            .arg("init")
-            .current_dir(init_dir),
-        "initialize Fig autocomplete repository",
-    )?;
-
-    if repo_dir.is_dir() {
-        return Ok(repo_dir);
-    }
-
-    if env_override.is_none() && fallback_dir.is_dir() {
-        repo_dir = fallback_dir;
-        return Ok(repo_dir);
-    }
-
-    bail!(
-        "failed to initialize Fig autocomplete repository at {}",
-        repo_dir.display()
-    )
-}
-
-fn command_in_path(command: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| dir.join(command).is_file())
-}
-
-fn run_command(command: &mut Command, action: &str) -> Result<()> {
-    let status = command
-        .status()
-        .with_context(|| format!("{}: start command", action))?;
-    if status.success() {
-        return Ok(());
-    }
-
-    bail!("{}: command exited with {}", action, status)
-}
-
 fn ensure_interactive_terminal() -> Result<()> {
     if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
         return Ok(());
@@ -1470,18 +1331,6 @@ mod tests {
             .and_then(Value::as_array)
             .expect("stop array");
         assert_eq!(stop.len(), 1);
-    }
-
-    #[test]
-    fn write_file_if_changed_skips_unchanged() {
-        let env = EnvGuard::new("init-write-file-if-changed");
-        let path = env.temp_dir().join("file.txt");
-
-        let first = write_file_if_changed(&path, b"hello").expect("first write");
-        let second = write_file_if_changed(&path, b"hello").expect("second write");
-
-        assert!(first);
-        assert!(!second);
     }
 
     #[test]

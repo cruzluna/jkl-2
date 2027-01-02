@@ -304,10 +304,6 @@ fn print_post_update_notes() {
     println!("{dim}Tip:{reset} run `jkl init prompts` anytime to print this block again.");
     println!();
 
-    println!("{accent}▸{reset} {bold}Shell completion{reset}");
-    println!("    {dim}jkl init fig-autocomplete{reset}");
-    println!();
-
     println!("{accent}▸{reset} {bold}Claude Code hooks{reset}");
     println!(
         "    {dim}Paste into Claude Code so the current pane is \"working\" while you prompt, \"blocked\" for permission/user prompts, and \"idle\" when Claude stops.{reset}"
